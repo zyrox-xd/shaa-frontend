@@ -104,7 +104,6 @@ const Footer = ({ setCurrentPage, showToast }) => {
             <div className="flex gap-4">
               <button onClick={() => setCurrentPage('privacy')} className="hover:text-white transition-colors">Privacy</button>
               <button onClick={() => setCurrentPage('terms')} className="hover:text-white transition-colors">Terms</button>
-              <button onClick={() => setCurrentPage('shipping')} className="hover:text-white transition-colors">Shipping</button>
             </div>
           
           </div>
