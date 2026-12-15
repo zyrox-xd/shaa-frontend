@@ -109,7 +109,7 @@ const Footer = ({ setCurrentPage, showToast }) => {
           </div>
 
           {/* ZOMAXA CREDIT */}
-          <a href="https://zomaxa.co" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 group px-3 py-2 rounded-lg hover:bg-white/5 transition-all duration-300">
+          <a href="https://www.instagram.com/zomaxa.media/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 group px-3 py-2 rounded-lg hover:bg-white/5 transition-all duration-300">
             <span className="text-[10px] text-gray-600 uppercase tracking-wider group-hover:text-gray-400 transition-colors">Designed And Developed By</span>
             <span className="font-serif text-[#C5A059] font-bold tracking-[0.2em] text-[10px] md:text-xs uppercase group-hover:text-[#F4CF57] transition-all duration-300">ZOMAXA.CO</span>
           </a>
