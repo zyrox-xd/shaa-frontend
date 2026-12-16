@@ -364,216 +364,240 @@ const Navigation = ({
 };
 
 const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
-    const [status, setStatus] = useState('processing');
-    const [progress, setProgress] = useState(0);
-    const [orderDetails, setOrderDetails] = useState(null);
+  const [status, setStatus] = useState('processing');
+  const [progress, setProgress] = useState(0);
+  const [orderDetails, setOrderDetails] = useState(null);
+  const hasProcessed = React.useRef(false);
 
-    useEffect(() => {
-      if (status !== 'processing') return;
+  useEffect(() => {
+    if (status !== 'processing') return;
 
-      const interval = setInterval(() => {
-        setProgress(prev => {
-          if (prev >= 95) return prev;
-          return prev + 2;
-        });
-      }, 800);
+    const interval = setInterval(() => {
+      setProgress(prev => {
+        if (prev >= 95) return prev;
+        return prev + 2;
+      });
+    }, 800);
 
-      return () => clearInterval(interval);
-    }, [status]);
+    return () => clearInterval(interval);
+  }, [status]);
 
-    useEffect(() => {
-      if (status !== 'processing') {
-        setProgress(100);
+  useEffect(() => {
+    if (status !== 'processing') {
+      setProgress(100);
+    }
+  }, [status]);
+
+  useEffect(() => {
+    if (hasProcessed.current) return;
+    hasProcessed.current = true;
+
+    const processOrder = async () => {
+      const storedCart = JSON.parse(localStorage.getItem('temp_cart') || '[]');
+      const storedUser = JSON.parse(localStorage.getItem('temp_user') || '{}');
+
+      const queryParams = new URLSearchParams(window.location.search);
+      const txnId = transactionId || queryParams.get('tid') || 'DEMO-' + Date.now();
+
+      if (storedCart.length === 0) {
+        setStatus('sent');
+        return;
       }
-    }, [status]);
 
-    useEffect(() => {
-      const processOrder = async () => {
-        const storedCart = JSON.parse(localStorage.getItem('temp_cart') || '[]');
-        const storedUser = JSON.parse(localStorage.getItem('temp_user') || '{}');
-        
-        const queryParams = new URLSearchParams(window.location.search);
-        const txnId = transactionId || queryParams.get('tid') || 'DEMO-' + Date.now();
-  
-        if (storedCart.length === 0) {
-          console.warn("No stored cart found");
-          return;
+      const totalAmount = storedCart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+      const advancePaid = Number(storedUser.advancePaid) || 0;
+      const balanceDue = Number(storedUser.balanceDue) || Math.max(0, totalAmount - advancePaid);
+
+      setOrderDetails({
+        cart: storedCart,
+        user: storedUser,
+        total: totalAmount,
+        advancePaid,
+        balanceDue,
+        id: txnId,
+        date: new Date().toLocaleDateString()
+      });
+
+      const orderItemsHTML = storedCart.map(item =>
+        `• ${item.name} (Brand: ${item.brand}) - Qty: ${item.quantity} | Price: ₹${item.price}`
+      ).join('\n');
+
+      const emailParams = {
+        to_name: "Admin",
+        customer_name: storedUser.name,
+        customer_email: storedUser.email || "Not Provided",
+        customer_phone: storedUser.phone,
+        shipping_address: storedUser.address,
+        order_items: orderItemsHTML,
+        total_amount: totalAmount.toLocaleString(),
+        advance_paid: advancePaid.toLocaleString(),
+        balance_due: balanceDue.toLocaleString(),
+        payment_status: advancePaid > 0 && balanceDue > 0 ? "Partial (COD Pending)" : "Full Paid",
+        payment_id: txnId,
+        order_id: txnId
+      };
+
+      try {
+        if (!window.emailjs) {
+          const script = document.createElement('script');
+          script.src = 'https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js';
+          script.async = true;
+          document.body.appendChild(script);
+          await new Promise(resolve => {
+            script.onload = resolve;
+            script.onerror = () => resolve();
+          });
         }
 
-        const totalAmount = storedCart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-        const advancePaid = Number(storedUser.advancePaid) || 0;
-        const balanceDue = Number(storedUser.balanceDue) || Math.max(0, totalAmount - advancePaid);
-        
-        setOrderDetails({
-            cart: storedCart,
-            user: storedUser,
-            total: totalAmount,
-            advancePaid,
-            balanceDue,
-            id: txnId,
-            date: new Date().toLocaleDateString()
-        });
-  
-        const orderItemsHTML = storedCart.map(item => 
-          `• ${item.name} (Brand: ${item.brand}) - Qty: ${item.quantity} | Price: ₹${item.price}`
-        ).join('\n');
-  
-        const emailParams = {
-          to_name: "Admin", 
-          customer_name: storedUser.name,
-          customer_email: storedUser.email || "Not Provided", 
-          customer_phone: storedUser.phone,
-          shipping_address: storedUser.address,
-          order_items: orderItemsHTML,
-          total_amount: totalAmount.toLocaleString(),
-          advance_paid: advancePaid.toLocaleString(),
-          balance_due: balanceDue.toLocaleString(),
-          payment_status: advancePaid > 0 && balanceDue > 0 ? "Partial (COD Pending)" : "Full Paid",
-          payment_id: txnId,
-          order_id: txnId
-        };
-  
-        try {
-          if (!window.emailjs) {
-              const script = document.createElement('script');
-              script.src = 'https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js';
-              script.async = true;
-              document.body.appendChild(script);
-              await new Promise(resolve => script.onload = resolve);
-          }
-          
+        if (window.emailjs) {
           await window.emailjs.send(
-            EMAILJS_SERVICE_ID, 
-            EMAILJS_TEMPLATE_ID, 
-            emailParams, 
+            EMAILJS_SERVICE_ID,
+            EMAILJS_TEMPLATE_ID,
+            emailParams,
             EMAILJS_PUBLIC_KEY
           );
-          
-          localStorage.removeItem('temp_cart');
-          localStorage.removeItem('temp_user');
-          setStatus('sent');
           showToast("Order confirmed and email sent!", "success");
-
-        } catch (error) {
-          console.error('Email Failed:', error);
-          setStatus('error'); 
-          showToast("Payment successful but email failed.", "error");
+        } else {
+          showToast("Order confirmed!", "success");
         }
-      };
-  
-      processOrder();
-    }, [transactionId, showToast]);
-  
-    return (
-      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 md:p-8">
-        {status === 'processing' && (
-          <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white/95 backdrop-blur-sm p-6 text-center">
-            <div className="w-16 h-16 border-4 border-gray-100 border-t-black rounded-full animate-spin mb-8"></div>
-            <h2 className="font-serif text-2xl mb-2">Processing Your Order</h2>
-            <p className="text-gray-500 text-sm max-w-sm mb-8">
-              Please stay on this page. We are securely syncing your clinical order to our system.
-            </p>
-            <div className="w-full max-w-xs h-1.5 bg-gray-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-black transition-all duration-500 ease-linear"
-                style={{ width: `${progress}%` }}
-              ></div>
-            </div>
-            <p className="text-[10px] font-bold uppercase tracking-widest mt-4 text-gray-400">
-              {progress < 30 ? "Verifying Payment..." : progress < 70 ? "Generating Invoice..." : "Finalizing Dispatch..."}
-            </p>
+      } catch (error) {
+        console.error('Email Failed:', error);
+        showToast("Order confirmed! (Email receipt could not be sent)", "info");
+      } finally {
+        localStorage.removeItem('temp_cart');
+        localStorage.removeItem('temp_user');
+        setStatus('sent');
+      }
+    };
+
+    processOrder();
+  }, [transactionId]);
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 md:p-8">
+      {status === 'processing' && (
+        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white/95 backdrop-blur-sm p-6 text-center">
+          <div className="w-16 h-16 border-4 border-gray-100 border-t-black rounded-full animate-spin mb-8"></div>
+          <h2 className="font-serif text-2xl mb-2">Processing Your Order</h2>
+          <p className="text-gray-500 text-sm max-w-sm mb-8">
+            Please stay on this page. We are securely syncing your clinical order to our system.
+          </p>
+          <div className="w-full max-w-xs h-1.5 bg-gray-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-black transition-all duration-500 ease-linear"
+              style={{ width: `${progress}%` }}
+            ></div>
           </div>
-        )}
-  
-        {status === 'sent' && orderDetails && (
-          <div className="animate-fade-in bg-white w-full max-w-2xl shadow-xl rounded-2xl overflow-hidden border border-gray-100">
-            <div className="bg-green-50 p-8 text-center border-b border-green-100">
-                <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm">
-                    <Check size={32} strokeWidth={3} />
-                </div>
-                <h2 className="text-3xl font-serif text-gray-900 mb-2">Thank you for your order!</h2>
-                <p className="text-gray-500">Your order has been confirmed and is being processed.</p>
-                <div className="mt-4 inline-block bg-white px-4 py-2 rounded-lg border border-green-200 text-sm font-medium text-green-800">
-                    Order #{orderDetails.id.slice(-8).toUpperCase()}
-                </div>
+          <p className="text-[10px] font-bold uppercase tracking-widest mt-4 text-gray-400">
+            {progress < 30 ? "Verifying Payment..." : progress < 70 ? "Generating Invoice..." : "Finalizing Dispatch..."}
+          </p>
+        </div>
+      )}
+
+      {status === 'sent' && orderDetails && (
+        <div className="animate-fade-in bg-white w-full max-w-2xl shadow-xl rounded-2xl overflow-hidden border border-gray-100">
+          <div className="bg-green-50 p-8 text-center border-b border-green-100">
+            <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm">
+              <Check size={32} strokeWidth={3} />
+            </div>
+            <h2 className="text-3xl font-serif text-gray-900 mb-2">Thank you for your order!</h2>
+            <p className="text-gray-500">Your order has been confirmed and is being processed.</p>
+            <div className="mt-4 inline-block bg-white px-4 py-2 rounded-lg border border-green-200 text-sm font-medium text-green-800">
+              Order #{orderDetails.id.slice(-8).toUpperCase()}
+            </div>
+          </div>
+
+          <div className="p-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8 pb-8 border-b border-gray-100">
+              <div>
+                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Shipping Details</h4>
+                <p className="font-medium text-gray-900">{orderDetails.user.name}</p>
+                <p className="text-gray-500 text-sm mt-1">{orderDetails.user.address}</p>
+                <p className="text-gray-500 text-sm mt-1">{orderDetails.user.phone}</p>
+                <p className="text-gray-500 text-sm">{orderDetails.user.email}</p>
+              </div>
+              <div className="md:text-right">
+                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Order Info</h4>
+                <p className="text-gray-500 text-sm">Date: <span className="text-gray-900 font-medium">{orderDetails.date}</span></p>
+                <p className="text-gray-500 text-sm mt-1">Payment Method: <span className="text-gray-900 font-medium">Online (Razorpay)</span></p>
+                <p className="text-gray-500 text-sm mt-1">Status: <span className="text-green-600 font-medium">Paid</span></p>
+              </div>
             </div>
 
-            <div className="p-8">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8 pb-8 border-b border-gray-100">
-                    <div>
-                        <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Shipping Details</h4>
-                        <p className="font-medium text-gray-900">{orderDetails.user.name}</p>
-                        <p className="text-gray-500 text-sm mt-1">{orderDetails.user.address}</p>
-                        <p className="text-gray-500 text-sm mt-1">{orderDetails.user.phone}</p>
-                        <p className="text-gray-500 text-sm">{orderDetails.user.email}</p>
+            <div className="mb-8">
+              <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Order Summary</h4>
+              <div className="space-y-4">
+                {orderDetails.cart.map((item) => (
+                  <div key={item.id} className="flex justify-between items-start">
+                    <div className="flex gap-4">
+                      <div className="w-12 h-12 bg-gray-50 rounded-md overflow-hidden shrink-0 border border-gray-100">
+                        <img loading="lazy" src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-gray-900 line-clamp-1">{item.name}</p>
+                        <p className="text-xs text-gray-500">Qty: {item.quantity} × ₹{item.price.toLocaleString()}</p>
+                      </div>
                     </div>
-                    <div className="md:text-right">
-                        <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Order Info</h4>
-                        <p className="text-gray-500 text-sm">Date: <span className="text-gray-900 font-medium">{orderDetails.date}</span></p>
-                        <p className="text-gray-500 text-sm mt-1">Payment Method: <span className="text-gray-900 font-medium">Online (Razorpay)</span></p>
-                        <p className="text-gray-500 text-sm mt-1">Status: <span className="text-green-600 font-medium">Paid</span></p>
-                    </div>
-                </div>
-
-                <div className="mb-8">
-                    <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Order Summary</h4>
-                    <div className="space-y-4">
-                        {orderDetails.cart.map((item) => (
-                            <div key={item.id} className="flex justify-between items-start">
-                                <div className="flex gap-4">
-                                    <div className="w-12 h-12 bg-gray-50 rounded-md overflow-hidden shrink-0 border border-gray-100">
-                                        <img loading="lazy" src={item.image} alt={item.name} className="w-full h-full object-cover" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-medium text-gray-900 line-clamp-1">{item.name}</p>
-                                        <p className="text-xs text-gray-500">Qty: {item.quantity} × ₹{item.price.toLocaleString()}</p>
-                                    </div>
-                                </div>
-                                <p className="text-sm font-medium text-gray-900">₹{(item.price * item.quantity).toLocaleString()}</p>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="space-y-4 pt-6 border-t border-gray-100">
-                    <div className="flex justify-between items-center text-gray-600">
-                        <span>Total Amount</span>
-                        <span>₹{orderDetails.total.toLocaleString()}</span>
-                    </div>
-                    {orderDetails.advancePaid > 0 && (
-                        <>
-                            <div className="flex justify-between items-center text-green-700 font-bold">
-                                <span>Advance Paid</span>
-                                <span>- ₹{orderDetails.advancePaid.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between items-center text-gray-900 font-bold border-t pt-2">
-                                <span>Balance Due (COD)</span>
-                                <span>₹{(orderDetails.total - orderDetails.advancePaid).toLocaleString()}</span>
-                            </div>
-                        </>
-                    )}
-                </div>
+                    <p className="text-sm font-medium text-gray-900">₹{(item.price * item.quantity).toLocaleString()}</p>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="bg-gray-50 p-6 border-t border-gray-100 flex flex-col sm:flex-row gap-4 justify-between items-center">
-                <button onClick={() => window.print()} className="flex items-center gap-2 text-sm text-gray-500 hover:text-black transition-colors">
-                    <Printer size={16} /> Print Receipt
-                </button>
-                <Button onClick={() => { window.history.replaceState(null, "", "/"); navigateTo('home'); }} className="w-full sm:w-auto">
-                    Continue Shopping
-                </Button>
+            <div className="space-y-4 pt-6 border-t border-gray-100">
+              <div className="flex justify-between items-center text-gray-600">
+                <span>Total Amount</span>
+                <span>₹{orderDetails.total.toLocaleString()}</span>
+              </div>
+              {orderDetails.advancePaid > 0 && (
+                <>
+                  <div className="flex justify-between items-center text-green-700 font-bold">
+                    <span>Advance Paid</span>
+                    <span>- ₹{orderDetails.advancePaid.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-gray-900 font-bold border-t pt-2">
+                    <span>Balance Due (COD)</span>
+                    <span>₹{(orderDetails.total - orderDetails.advancePaid).toLocaleString()}</span>
+                  </div>
+                </>
+              )}
             </div>
+          </div>
+
+          <div className="bg-gray-50 p-6 border-t border-gray-100 flex flex-col sm:flex-row gap-4 justify-between items-center">
+            <button onClick={() => window.print()} className="flex items-center gap-2 text-sm text-gray-500 hover:text-black transition-colors">
+              <Printer size={16} /> Print Receipt
+            </button>
+            <Button onClick={() => { window.history.replaceState(null, "", "/"); navigateTo('home'); }} className="w-full sm:w-auto">
+              Continue Shopping
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {status === 'sent' && !orderDetails && (
+        <div className="animate-fade-in bg-white w-full max-w-md p-8 rounded-2xl shadow-xl border border-gray-100 text-center">
+          <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Check size={32} strokeWidth={3} />
+          </div>
+          <h2 className="text-2xl font-serif text-gray-900 mb-2">Order Confirmed</h2>
+          <p className="text-gray-500 text-sm mb-6">
+            Your payment has been received and your order is being processed.
+          </p>
+          <Button onClick={() => { window.history.replaceState(null, "", "/"); navigateTo('home'); }} className="w-full">
+            Continue Shopping
+          </Button>
         </div>
       )}
 
       {status === 'error' && (
         <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border-l-4 border-red-500">
-            <h2 className="text-2xl font-serif text-red-500 mb-2">Something went wrong</h2>
-            <p className="text-gray-500 mb-6">We received your payment, but couldn't generate the email receipt automatically. Please contact support.</p>
-            <Button onClick={() => navigateTo('contact')}>Contact Support</Button>
+          <h2 className="text-2xl font-serif text-red-500 mb-2">Something went wrong</h2>
+          <p className="text-gray-500 mb-6">We received your payment, but couldn't generate the email receipt automatically. Please contact support.</p>
+          <Button onClick={() => navigateTo('contact')}>Contact Support</Button>
         </div>
-    )}
-      </div>
+      )}
+    </div>
   );
 };
 
