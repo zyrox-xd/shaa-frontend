@@ -363,7 +363,7 @@ const Navigation = ({
     );
 };
 
-const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
+const PaymentSuccessView = ({ navigateTo, showToast, transactionId, confirmationNotice }) => {
   const [status, setStatus] = useState('processing');
   const [progress, setProgress] = useState(0);
   const [orderDetails, setOrderDetails] = useState(null);
@@ -373,10 +373,7 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
     if (status !== 'processing') return;
 
     const interval = setInterval(() => {
-      setProgress(prev => {
-        if (prev >= 95) return prev;
-        return prev + 2;
-      });
+      setProgress((prev) => (prev >= 95 ? prev : prev + 2));
     }, 800);
 
     return () => clearInterval(interval);
@@ -392,19 +389,14 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
     if (hasProcessed.current) return;
     hasProcessed.current = true;
 
-    const processOrder = async () => {
-      const storedCart = JSON.parse(localStorage.getItem('temp_cart') || '[]');
-      const storedUser = JSON.parse(localStorage.getItem('temp_user') || '{}');
+    const storedCart = JSON.parse(localStorage.getItem('temp_cart') || '[]');
+    const storedUser = JSON.parse(localStorage.getItem('temp_user') || '{}');
 
-      const queryParams = new URLSearchParams(window.location.search);
-      const txnId = transactionId || queryParams.get('tid') || 'DEMO-' + Date.now();
+    const queryParams = new URLSearchParams(window.location.search);
+    const txnId = transactionId || queryParams.get('tid') || 'DEMO-' + Date.now();
 
-      if (storedCart.length === 0) {
-        setStatus('sent');
-        return;
-      }
-
-      const totalAmount = storedCart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    if (storedCart.length > 0) {
+      const totalAmount = storedCart.reduce((sum, item) => sum + item.price * item.quantity, 0);
       const advancePaid = Number(storedUser.advancePaid) || 0;
       const balanceDue = Number(storedUser.balanceDue) || Math.max(0, totalAmount - advancePaid);
 
@@ -415,63 +407,15 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
         advancePaid,
         balanceDue,
         id: txnId,
-        date: new Date().toLocaleDateString()
+        date: new Date().toLocaleDateString(),
       });
+    }
 
-      const orderItemsHTML = storedCart.map(item =>
-        `• ${item.name} (Brand: ${item.brand}) - Qty: ${item.quantity} | Price: ₹${item.price}`
-      ).join('\n');
-
-      const emailParams = {
-        to_name: "Admin",
-        customer_name: storedUser.name,
-        customer_email: storedUser.email || "Not Provided",
-        customer_phone: storedUser.phone,
-        shipping_address: storedUser.address,
-        order_items: orderItemsHTML,
-        total_amount: totalAmount.toLocaleString(),
-        advance_paid: advancePaid.toLocaleString(),
-        balance_due: balanceDue.toLocaleString(),
-        payment_status: advancePaid > 0 && balanceDue > 0 ? "Partial (COD Pending)" : "Full Paid",
-        payment_id: txnId,
-        order_id: txnId
-      };
-
-      try {
-        if (!window.emailjs) {
-          const script = document.createElement('script');
-          script.src = 'https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js';
-          script.async = true;
-          document.body.appendChild(script);
-          await new Promise(resolve => {
-            script.onload = resolve;
-            script.onerror = () => resolve();
-          });
-        }
-
-        if (window.emailjs) {
-          await window.emailjs.send(
-            EMAILJS_SERVICE_ID,
-            EMAILJS_TEMPLATE_ID,
-            emailParams,
-            EMAILJS_PUBLIC_KEY
-          );
-          showToast("Order confirmed and email sent!", "success");
-        } else {
-          showToast("Order confirmed!", "success");
-        }
-      } catch (error) {
-        console.error('Email Failed:', error);
-        showToast("Order confirmed! (Email receipt could not be sent)", "info");
-      } finally {
-        localStorage.removeItem('temp_cart');
-        localStorage.removeItem('temp_user');
-        setStatus('sent');
-      }
-    };
-
-    processOrder();
-  }, [transactionId]);
+    localStorage.removeItem('temp_cart');
+    localStorage.removeItem('temp_user');
+    setStatus('sent');
+    showToast(confirmationNotice || 'Order confirmed!', confirmationNotice ? 'error' : 'success');
+  }, [transactionId, confirmationNotice]);
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 md:p-8">
@@ -489,7 +433,7 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
             ></div>
           </div>
           <p className="text-[10px] font-bold uppercase tracking-widest mt-4 text-gray-400">
-            {progress < 30 ? "Verifying Payment..." : progress < 70 ? "Generating Invoice..." : "Finalizing Dispatch..."}
+            {progress < 30 ? 'Verifying Payment...' : progress < 70 ? 'Generating Invoice...' : 'Finalizing Dispatch...'}
           </p>
         </div>
       )}
@@ -502,6 +446,9 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
             </div>
             <h2 className="text-3xl font-serif text-gray-900 mb-2">Thank you for your order!</h2>
             <p className="text-gray-500">Your order has been confirmed and is being processed.</p>
+            {confirmationNotice && (
+              <p className="mt-3 text-sm text-red-600">{confirmationNotice}</p>
+            )}
             <div className="mt-4 inline-block bg-white px-4 py-2 rounded-lg border border-green-200 text-sm font-medium text-green-800">
               Order #{orderDetails.id.slice(-8).toUpperCase()}
             </div>
@@ -518,9 +465,15 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
               </div>
               <div className="md:text-right">
                 <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Order Info</h4>
-                <p className="text-gray-500 text-sm">Date: <span className="text-gray-900 font-medium">{orderDetails.date}</span></p>
-                <p className="text-gray-500 text-sm mt-1">Payment Method: <span className="text-gray-900 font-medium">Online (Razorpay)</span></p>
-                <p className="text-gray-500 text-sm mt-1">Status: <span className="text-green-600 font-medium">Paid</span></p>
+                <p className="text-gray-500 text-sm">
+                  Date: <span className="text-gray-900 font-medium">{orderDetails.date}</span>
+                </p>
+                <p className="text-gray-500 text-sm mt-1">
+                  Payment Method: <span className="text-gray-900 font-medium">Online (Razorpay)</span>
+                </p>
+                <p className="text-gray-500 text-sm mt-1">
+                  Status: <span className="text-green-600 font-medium">Paid</span>
+                </p>
               </div>
             </div>
 
@@ -535,10 +488,14 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
                       </div>
                       <div>
                         <p className="text-sm font-medium text-gray-900 line-clamp-1">{item.name}</p>
-                        <p className="text-xs text-gray-500">Qty: {item.quantity} × ₹{item.price.toLocaleString()}</p>
+                        <p className="text-xs text-gray-500">
+                          Qty: {item.quantity} × ₹{item.price.toLocaleString()}
+                        </p>
                       </div>
                     </div>
-                    <p className="text-sm font-medium text-gray-900">₹{(item.price * item.quantity).toLocaleString()}</p>
+                    <p className="text-sm font-medium text-gray-900">
+                      ₹{(item.price * item.quantity).toLocaleString()}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -565,10 +522,19 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
           </div>
 
           <div className="bg-gray-50 p-6 border-t border-gray-100 flex flex-col sm:flex-row gap-4 justify-between items-center">
-            <button onClick={() => window.print()} className="flex items-center gap-2 text-sm text-gray-500 hover:text-black transition-colors">
+            <button
+              onClick={() => window.print()}
+              className="flex items-center gap-2 text-sm text-gray-500 hover:text-black transition-colors"
+            >
               <Printer size={16} /> Print Receipt
             </button>
-            <Button onClick={() => { window.history.replaceState(null, "", "/"); navigateTo('home'); }} className="w-full sm:w-auto">
+            <Button
+              onClick={() => {
+                window.history.replaceState(null, '', '/');
+                navigateTo('home');
+              }}
+              className="w-full sm:w-auto"
+            >
               Continue Shopping
             </Button>
           </div>
@@ -584,23 +550,20 @@ const PaymentSuccessView = ({ navigateTo, showToast, transactionId }) => {
           <p className="text-gray-500 text-sm mb-6">
             Your payment has been received and your order is being processed.
           </p>
-          <Button onClick={() => { window.history.replaceState(null, "", "/"); navigateTo('home'); }} className="w-full">
+          <Button
+            onClick={() => {
+              window.history.replaceState(null, '', '/');
+              navigateTo('home');
+            }}
+            className="w-full"
+          >
             Continue Shopping
           </Button>
-        </div>
-      )}
-
-      {status === 'error' && (
-        <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border-l-4 border-red-500">
-          <h2 className="text-2xl font-serif text-red-500 mb-2">Something went wrong</h2>
-          <p className="text-gray-500 mb-6">We received your payment, but couldn't generate the email receipt automatically. Please contact support.</p>
-          <Button onClick={() => navigateTo('contact')}>Contact Support</Button>
         </div>
       )}
     </div>
   );
 };
-
 const CartView = ({ cart, updateQuantity, removeFromCart, checkout, navigateTo }) => {
   const [formData, setFormData] = useState({
     name: '',
@@ -2820,6 +2783,7 @@ export default function ShaaTradingApp() {
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [toast, setToast] = useState(null);
   const [transactionId, setTransactionId] = useState(null);
+  const [confirmationNotice, setConfirmationNotice] = useState(null);
 
   const [shopFilter, setShopFilter] = useState('All');
   const [brandFilter, setBrandFilter] = useState('All Brands');
@@ -2962,6 +2926,7 @@ export default function ShaaTradingApp() {
   };
 
   const handlePayment = async (checkoutPayload) => {
+    setConfirmationNotice(null);
     const res = await loadRazorpay();
     if (!res) {
       showToast('Razorpay SDK failed to load. Are you online?', 'error');
@@ -2991,7 +2956,15 @@ export default function ShaaTradingApp() {
               amount: amountToPay,
               currency: "INR",
               products: cart,
-              userId: user ? user._id : null
+              userId: user ? user._id : null,
+              customerName: customerDetails.name,
+              email: customerDetails.email,
+              phone: customerDetails.phone,
+              address: customerDetails.address,
+              paymentMode,
+              totalAmount,
+              advancePaid: amountToPay,
+              balanceDue
           })
       });
 
@@ -3007,9 +2980,10 @@ export default function ShaaTradingApp() {
           currency: data.currency,
           name: "Shaa Trading",
           description: "Wholesale Healthcare Supplies",
-          image: "/image/shaa-logo.png",
+          image: "https://shaatrading.in/image/logo-t.jpg",
           order_id: data.id,
           handler: async function (response) {
+            try {
               const verifyResponse = await fetch(`${API_BASE_URL}/api/payment/verify`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
@@ -3020,7 +2994,7 @@ export default function ShaaTradingApp() {
                   })
               });
 
-              const verifyRes = await verifyResponse.json();
+              const verifyRes = await verifyResponse.json().catch(() => ({}));
               if (!verifyResponse.ok) {
                 showToast(verifyRes.message || 'Payment verification failed.', 'error');
                 return;
@@ -3029,31 +3003,27 @@ export default function ShaaTradingApp() {
               if (verifyRes.success) {
                   try {
                       const orderPayload = {
-                          userId: user ? user._id : null,
-                          razorpayOrderId: (verifyRes.order && verifyRes.order.razorpayOrderId) ? verifyRes.order.razorpayOrderId : response.razorpay_order_id,
+                          razorpayOrderId: response.razorpay_order_id,
                           razorpayPaymentId: response.razorpay_payment_id,
-                          razorpaySignature: response.razorpay_signature,
-                          amount: (verifyRes.order && verifyRes.order.amount) ? verifyRes.order.amount : amountToPay * 100,
-                          currency: (verifyRes.order && verifyRes.order.currency) ? verifyRes.order.currency : 'INR',
-                          paymentMode,
-                          totalAmount: totalAmount,
-                          advancePaid: amountToPay,
-                          balanceDue,
-                          products: cart,
-                          customerName: customerDetails.name,
-                          email: customerDetails.email,
-                          phone: customerDetails.phone,
-                          address: customerDetails.address,
-                          status: 'Paid'
+                          razorpaySignature: response.razorpay_signature
                       };
 
-                      await fetch(`${BASE_URL}/api/orders/create`, {
+                      const saveResponse = await fetch(`${BASE_URL}/api/orders/create`, {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify(orderPayload)
                       });
+
+                      const saveResult = await saveResponse.json().catch(() => ({}));
+                      if (!saveResponse.ok) {
+                          throw new Error(saveResult.message || 'Could not finalize the verified order.');
+                      }
+                      if (!saveResult.emailSent) {
+                          setConfirmationNotice('Payment succeeded, but the confirmation email could not be sent. Please contact support.');
+                      }
                   } catch (saveError) {
-                      console.error("Failed to save order to DB", saveError);
+                      console.error("Failed to finalize verified order:", saveError);
+                      setConfirmationNotice('Payment succeeded, but the order confirmation could not be completed. Please contact support.');
                   }
 
                   setTransactionId(response.razorpay_payment_id);
@@ -3063,6 +3033,10 @@ export default function ShaaTradingApp() {
               } else {
                   showToast("Payment verification failed", "error");
               }
+            } catch (verificationError) {
+              console.error("Payment verification request failed:", verificationError);
+              showToast('Payment may have succeeded, but verification could not be completed. Please contact support.', 'error');
+            }
           },
           prefill: {
               name: customerDetails.name,
@@ -3116,7 +3090,12 @@ export default function ShaaTradingApp() {
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
       {currentPage === 'success' ? (
-        <PaymentSuccessView navigateTo={navigateTo} showToast={showToast} transactionId={transactionId} />
+        <PaymentSuccessView
+          navigateTo={navigateTo}
+          showToast={showToast}
+          transactionId={transactionId}
+          confirmationNotice={confirmationNotice}
+        />
       ) : (
         <>
           <Navigation 
