@@ -4,7 +4,7 @@ const PRODUCTS = [
     name: "Glutax 20000000GN Pico-QuadNA ReCombined White Skin Whitening Injection",
     category: "Injection",
     brand: "Glutax",
-    price: 1,
+    price: 12500,
     comparePrice: 14500,
     image: "/image/glutax/gtx-20Mgn+.jpeg",
     images: [
